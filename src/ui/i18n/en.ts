@@ -1,0 +1,81 @@
+import type { PieceSymbol } from '../../core/events';
+import type { Dictionary } from './uz';
+
+const piece: Record<PieceSymbol, string> = { k: 'King', q: 'Queen', r: 'Rook', b: 'Bishop', n: 'Knight', p: 'Pawn' };
+
+export const en: Dictionary = {
+  tagline: 'The stones are awake. Your move.',
+  loading: 'Waking the statues',
+  loadFailed: 'The game did not load. Check your connection and refresh the page.',
+  noWebgl: 'This browser cannot show 3D graphics. Try a different one.',
+  resume: 'Resume game',
+  versus: 'Play the computer',
+  two: 'Two players',
+  settings: 'Settings',
+  chooseRival: 'Pick your rival',
+  playAs: 'Your side',
+  white: 'White',
+  black: 'Black',
+  random: 'Random',
+  back: 'Back',
+  begin: 'Start',
+  level: { apprentice: 'Squire', knight: 'Knight', master: 'Master' },
+  levelNote: {
+    apprentice: 'Still learning, and often wrong.',
+    knight: 'Punishes mistakes, but can be beaten.',
+    master: 'Every move was planned long ago.',
+  },
+  record: (w, l, d) => `${w} won · ${l} lost · ${d} drawn`,
+  you: 'You',
+  whiteSide: 'White',
+  blackSide: 'Black',
+  toMove: 'To move',
+  thinking: 'Thinking',
+  waiting: 'Waiting',
+  inCheck: 'King under attack',
+  piece,
+  moves: (n) => (n ? `${n} ${n === 1 ? 'move' : 'moves'}` : 'No moves'),
+  pause: 'Pause',
+  symbols: 'Piece symbols',
+  hint: 'Hint',
+  undo: 'Undo',
+  history: 'Moves',
+  noMoves: 'No moves yet',
+  view: { classic: 'Classic', battle: 'Battlefield', top: 'From above' },
+  skip: 'Click to skip',
+  promote: 'What will the pawn become?',
+  continue: 'Back to the game',
+  resign: 'Resign',
+  toMenu: 'Main menu',
+  again: 'Play again',
+  review: 'Look at the board',
+  engineFailed: 'The computer rival did not start. Two players still works.',
+  retry: 'Try again',
+  setting: { lang: 'Language', sound: 'Sound', fastBattles: 'Quick battles', turnCamera: 'Turn the camera each move', symbols: 'Piece symbols' },
+  settingNote: { fastBattles: 'Short scenes, camera stays put', turnCamera: 'In two-player games' },
+  on: 'On',
+  off: 'Off',
+  close: 'Close',
+  won: { w: 'White wins', b: 'Black wins' },
+  youWon: 'Victory',
+  youLost: 'Defeat',
+  draw: 'Draw',
+  reason: {
+    checkmate: 'The king drops his sword. Checkmate.',
+    stalemate: 'Stalemate: no moves left, and no check.',
+    repetition: 'The same position came up three times.',
+    fifty: 'Fifty moves passed without a capture.',
+    material: 'Not enough pieces left to give mate.',
+    resign: 'Your rival resigned.',
+  },
+  youResigned: 'You resigned.',
+  announce(e) {
+    if (e.castleRook) return e.castleRook.from[0] === 'h' ? 'Castles kingside' : 'Castles queenside';
+    if (e.promotion) return `Pawn becomes a ${piece[e.promotion].toLowerCase()}`;
+    return e.captured
+      ? `${piece[e.piece]} takes ${piece[e.captured.type].toLowerCase()} on ${e.captured.square.toUpperCase()}`
+      : `${piece[e.piece]} to ${e.to.toUpperCase()}`;
+  },
+  check: 'Check!',
+  mate: 'Checkmate!',
+};

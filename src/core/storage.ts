@@ -1,0 +1,69 @@
+import type { Color } from './events';
+
+export type Level = 'apprentice' | 'knight' | 'master';
+export type Mode = { kind: 'two' } | { kind: 'ai'; level: Level; human: Color };
+export type ViewName = 'classic' | 'battle' | 'top';
+
+export interface Settings {
+  lang: 'uz' | 'en';
+  sound: boolean;
+  fastBattles: boolean;
+  turnCamera: boolean;
+  symbols: boolean;
+  view: ViewName;
+}
+
+export interface SavedGame {
+  pgn: string;
+  mode: Mode;
+}
+
+export type Records = Record<Level, { won: number; lost: number; drawn: number }>;
+
+const KEY = 'tosh-shoh';
+
+export const DEFAULT_SETTINGS: Settings = {
+  lang: 'uz',
+  sound: true,
+  fastBattles: false,
+  turnCamera: true,
+  symbols: false,
+  view: 'classic',
+};
+
+const emptyRecords = (): Records => ({
+  apprentice: { won: 0, lost: 0, drawn: 0 },
+  knight: { won: 0, lost: 0, drawn: 0 },
+  master: { won: 0, lost: 0, drawn: 0 },
+});
+
+/** localStorage can be blocked or full. The game must keep working without it. */
+function read<T>(name: string): Partial<T> | null {
+  try {
+    const raw = localStorage.getItem(`${KEY}:${name}`);
+    return raw ? (JSON.parse(raw) as Partial<T>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function write(name: string, value: unknown): void {
+  try {
+    if (value === null) localStorage.removeItem(`${KEY}:${name}`);
+    else localStorage.setItem(`${KEY}:${name}`, JSON.stringify(value));
+  } catch {
+    // Not saving is acceptable, crashing mid-game is not.
+  }
+}
+
+export const storage = {
+  settings: (): Settings => ({ ...DEFAULT_SETTINGS, ...read<Settings>('settings') }),
+  saveSettings: (s: Settings) => write('settings', s),
+  game: (): SavedGame | null => {
+    const saved = read<SavedGame>('game');
+    return saved?.pgn && saved.mode ? (saved as SavedGame) : null;
+  },
+  saveGame: (g: SavedGame | null) => write('game', g),
+  records: (): Records => ({ ...emptyRecords(), ...read<Records>('records') }),
+  saveRecords: (r: Records) => write('records', r),
+};

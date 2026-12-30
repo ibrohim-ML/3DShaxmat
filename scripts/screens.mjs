@@ -1,0 +1,42 @@
+// Screenshots of every interface screen, desktop and phone in parallel. Usage: node scripts/screens.mjs <outDir>
+import { chromium } from '@playwright/test';
+
+const out = process.argv[2];
+const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'] });
+const sizes = { desk: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } };
+await Promise.all(Object.entries(sizes).map(async ([size, viewport]) => {
+  const page = await browser.newPage({ viewport });
+  page.on('pageerror', (e) => console.log(`${size}: ${e.message}`));
+  page.on('console', (m) => ['error', 'warning'].includes(m.type()) && console.log(`${size}: ${m.text().slice(0, 300)}`));
+  const shot = async (name, wait = 350) => { await page.waitForTimeout(wait); await page.screenshot({ path: `${out}/ui_${size}_${name}.jpg`, type: 'jpeg', quality: 85 }); };
+  const run = (fn, arg) => page.evaluate(fn, arg);
+  const start = (fen, mode) => run(([f, m]) => { const c = window.__game.controller; c.begin(c.game.constructor.fromFen(f), m); }, [fen, mode]);
+  await page.goto('http://localhost:5178/');
+  await page.waitForFunction(() => document.documentElement.dataset.ready, null, { timeout: 40000 });
+  await shot('menu', 1500);
+  await page.getByRole('button', { name: 'Kompyuterga qarshi' }).click();
+  await shot('rivals');
+  await page.getByRole('button', { name: 'Orqaga' }).click();
+  await page.getByRole('button', { name: 'Sozlamalar' }).click();
+  await shot('settings');
+  await page.getByRole('button', { name: 'Yopish' }).click();
+  await start('r1bqk2r/pppp1ppp/2n2n2/4p3/1bB1P3/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 0 1', { kind: 'ai', level: 'knight', human: 'w' });
+  await page.waitForTimeout(1900);
+  await run(() => window.__game.controller.tap(['c4']));
+  await shot('select');
+  await page.getByRole('button', { name: 'Jang maydoni' }).click();
+  await page.getByRole('button', { name: 'Yurishlar' }).click();
+  await shot('battle', 1300);
+  await page.getByRole('button', { name: 'Yurishlar' }).click();
+  await page.getByRole('button', { name: 'Yuqoridan' }).click();
+  await page.getByRole('button', { name: 'Figura belgilari' }).click();
+  await shot('top', 1300);
+  await page.getByRole('button', { name: 'Pauza' }).click();
+  await shot('pause');
+  await page.getByRole('button', { name: 'Taslim' }).click();
+  await shot('result');
+  await start('7k/P5pp/8/8/8/8/5PPP/6K1 w - - 0 1', { kind: 'two' });
+  await run(() => { const c = window.__game.controller; c.tap(['a7']); c.tap(['a8']); });
+  await shot('promote');
+}));
+await browser.close();

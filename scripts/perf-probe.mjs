@@ -1,0 +1,32 @@
+import { chromium } from '@playwright/test';
+const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio', '--disable-gpu-vsync', '--disable-frame-rate-limit'] });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+await page.goto('http://localhost:5178/');
+await page.waitForFunction(() => document.documentElement.dataset.ready, null, { timeout: 40000 });
+await page.evaluate(() => { window.__game.controller.start({ kind: 'two' }); });
+await page.waitForTimeout(2000);
+const out = await page.evaluate(async () => {
+  const { stage, pieces } = window.__game, r = stage.renderer, gl = r.getContext();
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  const res = { gpu: info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL), size: [gl.drawingBufferWidth, gl.drawingBufferHeight] };
+  const px = new Uint8Array(4);
+  const time = async (label, before, after) => {
+    before?.();
+    await new Promise((f) => setTimeout(f, 250));
+    r.setAnimationLoop(null);
+    const run = () => { stage.composer.render(0.016); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
+    run(); run();
+    const t = performance.now();
+    for (let i = 0; i < 25; i++) run();
+    res[label] = +((performance.now() - t) / 25).toFixed(1);
+    after?.();
+  };
+  await time('frame');
+  await time('without statues', () => (pieces.root.visible = false), () => (pieces.root.visible = true));
+  await time('without shadows', () => (r.shadowMap.autoUpdate = false), () => (r.shadowMap.autoUpdate = true));
+  const m = stage.composer.multisampling;
+  await time('without msaa', () => (stage.composer.multisampling = 0), () => (stage.composer.multisampling = m));
+  return res;
+});
+console.log(JSON.stringify(out, null, 1));
+await browser.close();
