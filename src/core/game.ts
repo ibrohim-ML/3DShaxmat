@@ -1,9 +1,15 @@
 import { Chess, type Move } from 'chess.js';
-import type { Color, GameResult, MoveEvent, PieceSymbol, PlacedPiece, Square } from './events';
+import type { Capture, Color, GameResult, MoveEvent, PieceSymbol, PlacedPiece, Square } from './events';
 
 const VALUE: Record<PieceSymbol, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 
 export const other = (color: Color): Color => (color === 'w' ? 'b' : 'w');
+
+/** En passant takes a pawn that stands beside the target square. */
+function captureOf(m: Move): Capture | undefined {
+  if (!m.captured) return undefined;
+  return { type: m.captured, color: other(m.color), square: (m.isEnPassant() ? m.to[0] + m.from[1] : m.to) as Square };
+}
 
 /** Thin rules layer over chess.js. The single source of truth for the whole game. */
 export class Game {
@@ -99,13 +105,14 @@ export class Game {
     return undefined;
   }
 
+  /** Every capture so far, in the order it happened. */
+  captures(): Capture[] {
+    return this.chess.history({ verbose: true }).filter((m) => m.captured).map((m) => captureOf(m)!);
+  }
+
   /** Pieces of the opponent that `color` has taken, strongest first. */
   capturedBy(color: Color): PieceSymbol[] {
-    return this.chess
-      .history({ verbose: true })
-      .filter((m) => m.color === color && m.captured)
-      .map((m) => m.captured!)
-      .sort((a, b) => VALUE[b] - VALUE[a]);
+    return this.captures().filter((c) => c.color !== color).map((c) => c.type).sort((a, b) => VALUE[b] - VALUE[a]);
   }
 
   /** Material lead of `color` on the board, counting promoted pieces at full value. */
@@ -122,10 +129,8 @@ export class Game {
       san: m.san,
       check: this.inCheck,
     };
-    if (m.captured) {
-      const square = (m.isEnPassant() ? m.to[0] + m.from[1] : m.to) as Square;
-      event.captured = { type: m.captured, color: other(m.color), square };
-    }
+    const captured = captureOf(m);
+    if (captured) event.captured = captured;
     if (m.isKingsideCastle() || m.isQueensideCastle()) {
       const rank = m.from[1];
       const [from, to] = m.isKingsideCastle() ? ['h', 'f'] : ['a', 'd'];

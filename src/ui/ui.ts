@@ -1,4 +1,4 @@
-import { APP } from '../app/config';
+import { APP, ENGINE_SOURCE } from '../app/config';
 import type { Color, GameResult, PieceSymbol } from '../core/events';
 import type { Level, Mode, Records, Settings, ViewName } from '../core/storage';
 import type { Portraits } from '../scene/portraits';
@@ -18,6 +18,7 @@ export interface UiActions {
   hint(): void;
   retryEngine(): void;
   setView(view: ViewName): void;
+  voice(): void;
   change(settings: Settings): void;
   sound(): void;
 }
@@ -36,6 +37,8 @@ export interface HudState {
   canHint: boolean;
 }
 
+const VIEWS: ViewName[] = ['king', 'battle', 'classic', 'top'];
+
 const LEVELS: { level: Level; art: string }[] = [
   { level: 'apprentice', art: 'bp' },
   { level: 'knight', art: 'bn' },
@@ -49,6 +52,10 @@ export class Ui {
   private modal = h('div', { class: 'modal', hidden: true });
   private live = h('div', { class: 'banner', role: 'status', 'aria-live': 'polite' });
   private toastBox = h('div', { class: 'toast', role: 'alert', hidden: true });
+  private reader = h('div', { class: 'reader', 'aria-live': 'polite' });
+  /** Set to false when the browser has no speech recognition. */
+  voiceSupported = true;
+  private listening = false;
   private skipNote = h('div', { class: 'skip', hidden: true });
   private selected = h('div', { class: 'panel selected', hidden: true });
   private state: HudState | null = null;
@@ -60,7 +67,7 @@ export class Ui {
 
   constructor(private actions: UiActions, public settings: Settings) {
     this.root = document.querySelector('#ui')!;
-    this.root.append(this.screen, this.hud, this.live, this.skipNote, this.toastBox, this.modal);
+    this.root.append(this.screen, this.hud, this.live, this.reader, this.skipNote, this.toastBox, this.modal);
     this.modal.addEventListener('keydown', (e) => this.trapFocus(e));
     this.applyLanguage();
   }
@@ -183,7 +190,32 @@ export class Ui {
       h('div', { class: 'row' }, h('span', {}, t.setting.lang), h('div', { class: 'choice langs' },
         ...(['uz', 'en'] as const).map((l) => h('button', { class: 'btn', type: 'button', 'data-lang': l, 'aria-pressed': String(s.lang === l), onclick: () => change({ lang: l }) }, l === 'uz' ? 'O‘zbekcha' : 'English')))),
       row('sound'), row('fastBattles'), row('turnCamera'), row('symbols'),
+      h('button', { class: 'link', type: 'button', onclick: () => this.showCredits(() => this.showSettings(after)) }, t.credits),
     ], [this.button(t.close, close, 'primary')], close);
+  }
+
+  private showCredits(back: () => void): void {
+    const t = this.t, c = t.creditLines;
+    const link = (label: string, href: string) => h('a', { class: 'link', href, target: '_blank', rel: 'noopener noreferrer' }, label);
+    this.openModal(t.credits, [
+      h('ul', { class: 'credits' },
+        h('li', {}, c.made),
+        h('li', {}, c.engine, ' ', link(t.source, ENGINE_SOURCE), ' · ', link(t.licence, 'engine/Copying.txt')),
+        h('li', {}, c.wall), h('li', {}, c.fonts), h('li', {}, c.code, ' ', import.meta.env.PROD && link(t.licence, 'licences.txt'))),
+    ], [this.button(t.back, back, 'primary')], back);
+  }
+
+  /** Explains voice moves once, before the microphone is first used. */
+  explainVoice(): Promise<boolean> {
+    const t = this.t;
+    return new Promise((resolve) => {
+      const done = (yes: boolean) => { this.hideModal(); resolve(yes); };
+      this.openModal(t.voiceTitle, [
+        h('p', { class: 'reason' }, t.voiceHow),
+        h('p', { class: 'examples' }, ...t.voiceExamples.map((e) => h('span', {}, e))),
+        h('p', { class: 'fine' }, t.voiceNote),
+      ], [this.button(t.back, () => done(false)), this.button(t.voiceStart, () => done(true), 'primary')], () => done(false));
+    });
   }
 
   showPause(canResign: boolean): void {
@@ -201,6 +233,8 @@ export class Ui {
 
   showResult(result: GameResult, mode: Mode): void {
     const t = this.t;
+    // The camera may still be on the winning army.
+    const review = () => { this.hideModal(); this.actions.setView(this.settings.view); };
     const mine = mode.kind === 'ai' ? result.winner === mode.human : null;
     const title = !result.winner ? t.draw : mine === null ? t.won[result.winner] : mine ? t.youWon : t.youLost;
     const reason = result.reason === 'resign' && (mine === false) ? t.youResigned : result.reason === 'resign' && mode.kind === 'two' ? '' : t.reason[result.reason];
@@ -208,10 +242,10 @@ export class Ui {
       result.winner && h('div', { class: 'victor' }, this.portrait(result.winner + 'k')),
       reason && h('p', { class: 'reason' }, reason),
     ], [
-      this.button(t.review, () => this.hideModal()),
+      this.button(t.review, review),
       this.button(t.toMenu, () => this.actions.toMenu()),
       this.button(t.again, () => { this.hideModal(); this.actions.again(); }, 'primary'),
-    ], () => this.hideModal(), 'mid');
+    ], review, 'mid');
   }
 
   choosePromotion(color: Color): Promise<PieceSymbol | null> {
@@ -257,19 +291,38 @@ export class Ui {
         h('div', { class: 'tools' },
           tool('history', t.history, () => { this.historyOpen = !this.historyOpen; this.refresh(); }, { 'aria-pressed': String(this.historyOpen) }),
           tool('symbols', t.symbols, () => { this.settings.symbols = !this.settings.symbols; this.actions.change(this.settings); this.refresh(); }, { 'aria-pressed': String(this.settings.symbols) }),
+          this.voiceSupported && tool('mic', t.voice, () => this.actions.voice(), { 'aria-pressed': String(this.listening), disabled: !state.canHint && !this.listening }),
           tool('hint', t.hint, () => this.actions.hint(), { disabled: !state.canHint }),
           tool('undo', t.undo, () => this.actions.undo(), { disabled: !state.canUndo }),
         ),
         h('div', { class: 'views' },
-          h('div', {}, ...(['battle', 'classic', 'top'] as ViewName[]).map((v) => tool(v, t.view[v], () => { this.settings.view = v; this.actions.setView(v); this.refresh(); }, { 'aria-pressed': String(this.settings.view === v) }))),
+          h('div', {}, ...VIEWS.map((v) => tool(v, t.view[v], () => this.pickView(v), { 'aria-pressed': String(this.settings.view === v) }))),
           h('span', {}, t.view[this.settings.view]),
         ),
+        tool('camera', t.nextView, () => this.pickView(VIEWS[(VIEWS.indexOf(this.settings.view) + 1) % VIEWS.length]), { class: 'tool cycle' }),
       ),
       this.historyOpen ? this.history(state) : '',
     );
     this.skipNote.textContent = t.skip;
     const list = this.hud.querySelector('.history ol');
     if (list) list.scrollTop = list.scrollHeight;
+  }
+
+  private pickView(view: ViewName): void {
+    this.settings.view = view;
+    this.actions.setView(view);
+    this.refresh();
+  }
+
+  setListening(on: boolean): void {
+    this.listening = on;
+    this.refresh();
+    if (on) this.announce(this.t.listening);
+  }
+
+  /** For screen readers only. */
+  say(text: string): void {
+    this.reader.textContent = text;
   }
 
   hideHud(): void {

@@ -16,11 +16,18 @@ export interface MoveEvent {
   to: Square;
   san: string;
   /** En passant takes a pawn that is not on `to`, so the square is stored separately. */
-  captured?: { type: PieceSymbol; color: Color; square: Square };
+  captured?: Capture;
   castleRook?: { from: Square; to: Square };
   promotion?: PieceSymbol;
   check: boolean;
   result?: GameResult;
+}
+
+/** A piece that was taken, and the square where it broke. */
+export interface Capture {
+  type: PieceSymbol;
+  color: Color;
+  square: Square;
 }
 
 export interface PlacedPiece {

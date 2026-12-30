@@ -14,8 +14,11 @@ export interface Duel {
   fx: Effects;
   /** Magic and blade colour of the attacking side. */
   tint: number;
-  /** Breaks the victim at time `at`, with slow motion and camera shake. */
-  kill(at: number, blast: Omit<Blast, 'direction'>): void;
+  /**
+   * Breaks the victim at time `at`, with slow motion and camera shake.
+   * `side` sends the debris sideways: 1 to the attacker's left, -1 to the right.
+   */
+  kill(at: number, blast: Omit<Blast, 'direction'> & { side?: number }): void;
 }
 
 export interface AttackPlan {
@@ -185,5 +188,160 @@ const pawn: AttackPlan = {
   },
 };
 
-export const ATTACKS: Record<PieceSymbol, AttackPlan> = { k: king, q: queen, b: bishop, n: knight, r: rook, p: pawn };
+/** A wide level cut that starts far behind the shoulder, then the point is planted in the floor. */
+const kingSweep: AttackPlan = {
+  reach: 2.05,
+  build(d, t) {
+    const { tl, attacker: a, fx, tint } = d;
+    pose(tl, a, { torso: [0.02, 1.15], armR: [-0.95], armL: [-0.95], weapon: [2.6], head: [0, -0.7] }, t, 0.75);
+    tl.call(() => fx.audio.whoosh(0.7, 0.35), [], t + 0.1);
+    const strike = t + 0.98;
+    tl.call(() => { fx.trail.start(a.bone('weapon'), ...tip(1.3), tint); fx.audio.whoosh(0.32, 1.2); }, [], strike - 0.02);
+    pose(tl, a, { torso: [0.1, -1.15], head: [0, 0.6] }, strike, 0.27, 'power2.in');
+    tl.to(a.body.position, { z: 0.25, duration: 0.27, ease: 'power2.in' }, strike);
+    d.kill(strike + 0.18, { power: 6.4, height: 1.7, lift: 0.34, side: -1 });
+    tl.call(() => fx.trail.stop(), [], strike + 0.36);
+    pose(tl, a, { torso: [0], head: [0], armR: [-0.6], armL: [-0.6], weapon: [Math.PI] }, strike + 0.6, 0.38);
+    pose(tl, a, { armR: [0], armL: [0] }, strike + 1.0, 0.13, 'power3.in');
+    tl.call(() => { fx.audio.clang(0.8); fx.audio.impact(0.5, false); fx.kick(a.root.position, 10); }, [], strike + 1.12);
+    return strike + 1.3;
+  },
+};
+
+/** One full turn with the mace at arm's length. */
+const queenSpin: AttackPlan = {
+  reach: 2.0,
+  build(d, t) {
+    const { tl, attacker: a, fx, tint } = d;
+    pose(tl, a, { armR: [-1.25], weapon: [2.65], armL: [-0.5, 0, 0.7], head: [0.1] }, t, 0.55);
+    tl.to(a.body.rotation, { y: -0.95, duration: 0.55, ease: 'power2.inOut' }, t);
+    tl.call(() => fx.audio.grind(0.5, 0.8), [], t);
+    const spin = t + 0.62, duration = 0.62;
+    tl.call(() => { fx.trail.start(a.bone('weapon'), ...tip(0.75), tint); fx.audio.whoosh(duration, 1.2); fx.audio.grind(duration, 1.1); }, [], spin);
+    tl.to(a.body.rotation, { y: Math.PI * 2, duration, ease: 'power2.in', onUpdate: () => fx.scrape(a.root.position) }, spin);
+    d.kill(spin + duration * 0.975, { power: 7.2, height: 1.7, lift: 0.3, side: 1 });
+    tl.to(a.body.rotation, { y: Math.PI * 2 + 0.7, duration: 0.3, ease: 'power3.out' }, spin + duration);
+    tl.call(() => fx.trail.stop(), [], spin + duration + 0.12);
+    tl.to(a.body.rotation, { y: Math.PI * 2, duration: 0.5, ease: 'power2.inOut' }, spin + duration + 0.45);
+    tl.set(a.body.rotation, { y: 0 }, spin + duration + 0.96);
+    return spin + duration + 1.1;
+  },
+};
+
+/** The staff as a weapon: a short jab, then a sweep from the hip. */
+const bishopSweep: AttackPlan = {
+  reach: 2.15,
+  build(d, t) {
+    const { tl, attacker: a, fx, tint } = d;
+    pose(tl, a, { torso: [-0.05, -0.35], armR: [-0.35], weapon: [1.15] }, t, 0.35);
+    const jab = t + 0.42;
+    pose(tl, a, { torso: [0.14, 0.2], armR: [-1.05], weapon: [2.2] }, jab, 0.13, 'power3.in');
+    tl.call(() => { fx.audio.impact(0.45, false); fx.rig.jolt(0.2); d.victim.glow(tint, 0.35); }, [], jab + 0.12);
+    flinch(d, jab + 0.12, 0.1);
+    const wind = jab + 0.3;
+    pose(tl, a, { torso: [-0.05, -1.2], armR: [-0.6], weapon: [2.05], head: [0, 0.8] }, wind, 0.42);
+    const strike = wind + 0.55;
+    tl.call(() => { fx.trail.start(a.bone('weapon'), ...tip(1.6), tint); fx.audio.whoosh(0.26, 1.2); }, [], strike - 0.02);
+    pose(tl, a, { torso: [0.14, 1.05], head: [0, -0.5] }, strike, 0.24, 'power2.in');
+    tl.to(a.body.position, { z: 0.22, duration: 0.24, ease: 'power2.in' }, strike);
+    d.kill(strike + 0.17, { power: 6, height: 1.6, lift: 0.36, side: 1 });
+    tl.call(() => fx.trail.stop(), [], strike + 0.3);
+    return strike + 1.15;
+  },
+};
+
+/** The horse rears twice: the first kick cracks the stone, the second one ends it. */
+const knightKick: AttackPlan = {
+  reach: 2.3,
+  build(d, t) {
+    const { tl, attacker: a, victim: v, fx } = d;
+    pose(tl, a, { horse: [-0.42], neck: [-0.25], torso: [0.25], armR: [-0.5] }, t, 0.45);
+    const first = t + 0.52;
+    pose(tl, a, { horse: [0.06], neck: [0.1] }, first, 0.13, 'power3.in');
+    tl.to(a.body.position, { z: 0.38, duration: 0.13, ease: 'power3.in' }, first);
+    tl.call(() => { fx.audio.impact(0.75); fx.rig.jolt(0.4); fx.dust.emit({ at: v.root.position.clone().addScaledVector(d.along, -0.5).setY(1.4), count: 16, scatter: 1.8, size: 0.5, life: 0.7, alpha: 0.24 }); }, [], first + 0.12);
+    tl.to(v.material.userData.stone.uCrack, { value: 0.55, duration: 0.15 }, first + 0.12);
+    tl.call(() => { v.material.userData.stone.uGlow.value.set(0x000000); }, [], first + 0.12);
+    flinch(d, first + 0.12, 0.2);
+    pose(tl, a, { horse: [-0.6], neck: [-0.3], armR: [-1.9], torso: [0.35] }, first + 0.24, 0.45);
+    tl.to(a.body.position, { z: 0.05, duration: 0.45 }, first + 0.24);
+    const second = first + 0.82;
+    tl.call(() => fx.audio.whoosh(0.2, 1), [], second - 0.05);
+    pose(tl, a, { horse: [0.2], neck: [0.2], armR: [-0.2], torso: [0.2] }, second, 0.14, 'power3.in');
+    tl.to(a.body.position, { z: 0.62, duration: 0.14, ease: 'power3.in' }, second);
+    d.kill(second + 0.12, { power: 7, height: 1.5, lift: 0.4 });
+    tl.call(() => { fx.kick(a.root.position, 18); }, [], second + 0.15);
+    pose(tl, a, { horse: [0], neck: [0], armR: [0], torso: [0] }, second + 0.4, 0.6, 'back.out(1.5)');
+    return second + 1.15;
+  },
+};
+
+/** The whole tower tips over its front edge and falls on the victim. */
+const rookTopple: AttackPlan = {
+  reach: 2.45,
+  build(d, t) {
+    const { tl, attacker: a, along, fx } = d;
+    const tilt = { angle: 0 }, edge = a.asset.radius;
+    const apply = () => {
+      const s = Math.sign(tilt.angle) * edge;
+      a.body.rotation.x = tilt.angle;
+      a.body.position.set(0, s * Math.sin(tilt.angle), s * (1 - Math.cos(tilt.angle)));
+    };
+    tl.call(() => fx.audio.grind(0.5, 1.3), [], t);
+    tl.to(tilt, { angle: -0.17, duration: 0.5, ease: 'power2.out', onUpdate: apply }, t);
+    const fall = t + 0.62, duration = 0.46;
+    tl.call(() => fx.audio.whoosh(duration, 0.9), [], fall);
+    tl.to(tilt, { angle: 1.3, duration, ease: 'power3.in', onUpdate: apply }, fall);
+    d.kill(fall + duration * 0.86, { power: 6, height: 2.2, lift: 0.12 });
+    tl.call(() => {
+      const spot = a.root.position.clone().addScaledVector(along, 2.4);
+      fx.kick(spot, 40);
+      fx.kick(a.root.position, 14);
+      fx.audio.impact(1.2, false);
+      fx.rig.jolt(1);
+    }, [], fall + duration);
+    tl.call(() => fx.audio.grind(0.8, 1.3), [], fall + duration + 0.5);
+    tl.to(tilt, { angle: 0, duration: 0.85, ease: 'power2.inOut', onUpdate: apply }, fall + duration + 0.45);
+    tl.call(() => { fx.audio.impact(0.6, false); fx.kick(a.root.position, 16); fx.rig.jolt(0.25); }, [], fall + duration + 1.28);
+    return fall + duration + 1.4;
+  },
+};
+
+/** Ducks behind the shield, then cuts upwards and throws the victim into the air. */
+const pawnUppercut: AttackPlan = {
+  reach: 1.75,
+  build(d, t) {
+    const { tl, attacker: a, fx, tint } = d;
+    pose(tl, a, { torso: [0.28, 0.55], head: [-0.15], armL: [-0.75], armR: [0.75], weapon: [1.5] }, t, 0.5);
+    tl.call(() => fx.audio.grind(0.35, 0.6), [], t);
+    const strike = t + 0.66;
+    tl.call(() => { fx.trail.start(a.bone('weapon'), ...tip(0.92), tint); fx.audio.whoosh(0.24, 1.1); }, [], strike - 0.02);
+    pose(tl, a, { torso: [-0.2, -0.45], head: [-0.25], armL: [0.2], armR: [-2.3], weapon: [2.35] }, strike, 0.2, 'power3.in');
+    tl.to(a.body.position, { z: 0.36, y: 0.12, duration: 0.2, ease: 'power3.in' }, strike);
+    d.kill(strike + 0.14, { power: 4.8, height: 0.9, lift: 1.2 });
+    tl.to(a.body.position, { y: 0, duration: 0.22, ease: 'power2.in' }, strike + 0.32);
+    tl.call(() => fx.trail.stop(), [], strike + 0.28);
+    return strike + 1.15;
+  },
+};
+
+export const ATTACKS: Record<PieceSymbol, AttackPlan[]> = {
+  k: [king, kingSweep],
+  q: [queen, queenSpin],
+  b: [bishop, bishopSweep],
+  n: [knight, knightKick],
+  r: [rook, rookTopple],
+  p: [pawn, pawnUppercut],
+};
+
+/** What a statue does when it sees the attack coming. */
+export const BRACE: Record<PieceSymbol, Partial<Record<BoneName, Turn>>> = {
+  k: { armR: [-0.7], armL: [-0.7], torso: [-0.1], head: [-0.05] },
+  q: { armL: [-1.2, 0, 0.2], torso: [-0.14], head: [-0.2] },
+  b: { armL: [-1.1, 0, 0.2], torso: [-0.12], head: [-0.15] },
+  n: { horse: [-0.2], neck: [-0.22], armR: [-0.6], head: [-0.1] },
+  r: { torso: [-0.06] },
+  p: { armL: [-0.55], torso: [-0.1], head: [-0.12] },
+};
+
 export const sideTint = (color: 'w' | 'b'): number => (color === 'w' ? TINT.ember : TINT.frost);

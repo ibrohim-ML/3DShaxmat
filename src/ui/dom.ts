@@ -21,6 +21,9 @@ const paths = {
   symbols: '<path d="M8 21h8M9 21c.4-3 .8-5 .8-7h4.400c0 2 .4 4 .8 7M8.5 14h7"/><circle cx="12" cy="8.5" r="4"/>',
   classic: '<path d="M7 7h10l3.5 11h-17z"/><path d="M5.5 12.500h13M12 7v11"/>',
   battle: '<path d="M3 17h18"/><path d="M6 17v-5l2-2 2 2v5M14 17V9l2-3 2 3v8"/>',
+  king: '<path d="M6 20h12M7 17 5.5 8.5l4 3L12 6l2.5 5.5 4-3L17 17z"/><path d="M12 6V3.500M10.8 4.600h2.4"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.500a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/>',
+  camera: '<path d="M4 8h4l1.5-2.500h5L16 8h4v11H4z"/><circle cx="12" cy="13" r="3.3"/>',
   top: '<rect x="4.5" y="4.5" width="15" height="15"/><path d="M12 4.500v15M4.5 12h15"/>',
 } as const;
 

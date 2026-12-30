@@ -13,13 +13,13 @@ const WALL_RING = 29;
 
 const flameShader = {
   vertexShader: /* glsl */ `
-    varying vec2 vUv; uniform float uSize;
+    varying vec2 vUv; uniform float uSize, uSurge;
     void main() {
       vUv = uv;
       vec4 mv = modelViewMatrix * vec4(0., 0., 0., 1.);
       vec3 up = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz);
       vec3 right = normalize(cross(up, vec3(0., 0., 1.)));
-      mv.xyz += right * position.x * uSize + up * (position.y + .5) * uSize * 1.7;
+      mv.xyz += right * position.x * uSize + up * (position.y + .5) * uSize * 1.7 * uSurge;
       gl_Position = projectionMatrix * mv;
     }`,
   fragmentShader: /* glsl */ `
@@ -48,6 +48,7 @@ export class Hall {
   private motes: Points;
   private shaft: ShaderMaterial;
   readonly key: SpotLight;
+  private surge = 0;
 
   constructor(private stage: Stage) {
     const root = new Group();
@@ -105,6 +106,11 @@ export class Hall {
     this.shaft = this.buildShaft(root);
     this.motes = this.buildMotes(root);
     stage.onFrame((dt, time) => this.update(dt, time));
+  }
+
+  /** All flames leap up and calm down again. */
+  flare(power: number): void {
+    this.surge = Math.max(this.surge, power);
   }
 
   private buildColumns(root: Group): void {
@@ -165,7 +171,7 @@ export class Hall {
 
   private addFlame(root: Group, p: Vector3, size: number, seed: number): void {
     const material = new ShaderMaterial({
-      ...flameShader, uniforms: { uTime: { value: 0 }, uSeed: { value: seed }, uSize: { value: size } },
+      ...flameShader, uniforms: { uTime: { value: 0 }, uSeed: { value: seed }, uSize: { value: size }, uSurge: { value: 1 } },
       transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide,
     });
     const flame = new Mesh(new PlaneGeometry(1, 1), material);
@@ -217,12 +223,16 @@ export class Hall {
     return points;
   }
 
-  private update(_dt: number, time: number): void {
+  private update(dt: number, time: number): void {
+    this.surge *= Math.exp(-dt * 1.9);
     // On tall screens the camera stands behind the columns, so the near ones step out of the way.
     for (const { node, toward } of this.outer) node.visible = this.stage.camera.position.dot(toward) < COLUMN_RING - 3;
-    for (const f of this.flames) f.uniforms.uTime.value = time;
+    for (const f of this.flames) {
+      f.uniforms.uTime.value = time;
+      f.uniforms.uSurge.value = 1 + this.surge * 0.45;
+    }
     for (const { light, base, seed } of this.lights) {
-      light.intensity = base * (0.86 + 0.1 * Math.sin(time * 9.1 + seed * 5) + 0.07 * Math.sin(time * 17.3 + seed * 9) + 0.05 * Math.sin(time * 31 + seed));
+      light.intensity = base * (1 + this.surge * 1.5) * (0.86 + 0.1 * Math.sin(time * 9.1 + seed * 5) + 0.07 * Math.sin(time * 17.3 + seed * 9) + 0.05 * Math.sin(time * 31 + seed));
     }
     this.shaft.uniforms.uTime.value = time;
     (this.motes.material as ShaderMaterial).uniforms.uTime.value = time;

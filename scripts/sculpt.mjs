@@ -5,6 +5,7 @@ import { mkdir } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { pack } from './pack.mjs';
 
 const OUT = path.resolve('public/statues');
 const FRAGMENTS = 20;
@@ -32,7 +33,7 @@ if (isMainThread) {
 
 async function sculpt(id) {
   const started = performance.now();
-  const [{ default: init }, { Document, NodeIO }, { STATUES }] = await Promise.all([
+  const [{ default: init }, { Document }, { STATUES }] = await Promise.all([
     import('manifold-3d'), import('@gltf-transform/core'), import('./statues.mjs'),
   ]);
   const wasm = await init();
@@ -171,7 +172,7 @@ async function sculpt(id) {
     }
   }
 
-  await new NodeIO().write(path.join(OUT, `${id}.glb`), doc);
+  await pack(doc, path.join(OUT, `${id}.glb`));
   const { size } = await (await import('node:fs/promises')).stat(path.join(OUT, `${id}.glb`));
   console.log(`${id}: ${triangles} triangles, ${count} fragments, ${(size / 1e6).toFixed(2)} MB, ${((performance.now() - started) / 1000).toFixed(1)} s`);
 }

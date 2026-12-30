@@ -1,4 +1,5 @@
 import { Color, Group, Mesh, Object3D, Quaternion, Vector3, type BufferGeometry, type ColorRepresentation } from 'three';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Color as Side, PieceSymbol, Square } from '../core/events';
 import { homeYaw, squareToWorld } from '../app/config';
@@ -23,7 +24,7 @@ export interface StatueAsset {
 export type StatueSet = Record<PieceSymbol, StatueAsset>;
 
 export async function loadStatues(onProgress: (ratio: number) => void): Promise<StatueSet> {
-  const loader = new GLTFLoader();
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const types: PieceSymbol[] = ['k', 'q', 'b', 'n', 'r', 'p'];
   let done = 0;
   const entries = await Promise.all(

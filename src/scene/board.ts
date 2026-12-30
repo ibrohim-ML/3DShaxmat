@@ -8,7 +8,7 @@ import type { Square } from '../core/events';
 import { createStone, STONE } from './materials';
 import type { Stage } from './stage';
 
-export type MarkKind = 'move' | 'capture' | 'select' | 'last' | 'check' | 'hint';
+export type MarkKind = 'move' | 'capture' | 'select' | 'last' | 'check' | 'hint' | 'cursor';
 
 const MARK: Record<MarkKind, { color: number; shape: number; power: number }> = {
   move: { color: TINT.move, shape: 0, power: 0.95 },
@@ -17,6 +17,7 @@ const MARK: Record<MarkKind, { color: number; shape: number; power: number }> = 
   last: { color: TINT.gold, shape: 2, power: 0.34 },
   check: { color: 0xff2a14, shape: 3, power: 2.4 },
   hint: { color: 0x86f0c0, shape: 1, power: 1.8 },
+  cursor: { color: 0xff7b34, shape: 2, power: 2.6 },
 };
 
 export class Board {
@@ -25,6 +26,8 @@ export class Board {
   private pool: Mesh<PlaneGeometry, ShaderMaterial>[] = [];
   private plane = new PlaneGeometry(SQUARE, SQUARE).rotateX(-Math.PI / 2);
   private time = { value: 0 };
+  private scars = new Map<Square, Mesh>();
+  private crack = new Map<string, ShaderMaterial>();
 
   constructor(stage: Stage) {
     stage.scene.add(this.root);
@@ -91,6 +94,54 @@ export class Board {
     mesh.position.y = -0.045;
     mesh.receiveShadow = true;
     return mesh;
+  }
+
+  /** Tiles where a statue broke stay cracked. */
+  setScars(squares: Square[]): void {
+    const wanted = new Set(squares);
+    for (const [square, mesh] of this.scars) {
+      if (wanted.has(square)) continue;
+      mesh.removeFromParent();
+      this.scars.delete(square);
+    }
+    for (const square of wanted) {
+      if (this.scars.has(square)) continue;
+      const mesh = new Mesh(this.plane, this.crackFor(square)), { x, z } = squareToWorld(square);
+      mesh.position.set(x, 0.004, z);
+      this.root.add(mesh);
+      this.scars.set(square, mesh);
+    }
+  }
+
+  private crackFor(square: Square): ShaderMaterial {
+    const pale = (square.charCodeAt(0) + Number(square[1])) % 2 === 1;
+    let material = this.crack.get(square);
+    if (material) return material;
+    material = new ShaderMaterial({
+      uniforms: { uSeed: { value: square.charCodeAt(0) * 3.7 + Number(square[1]) * 11.3 }, uTone: { value: new Color(pale ? 0x1c150c : 0x3a3f4a) }, uDust: { value: new Color(pale ? 0x6b5a42 : 0x23262d) } },
+      vertexShader: 'varying vec2 vP; void main() { vP = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: /* glsl */ `
+        varying vec2 vP; uniform float uSeed; uniform vec3 uTone, uDust;
+        float h(float n) { return fract(sin(n * 12.9898 + uSeed) * 43758.5453); }
+        void main() {
+          vec2 p = vP - (vec2(h(91.), h(92.)) - .5) * .5;
+          float d = length(p), line = 0.;
+          for (int i = 0; i < 8; i++) {
+            float k = float(i), reach = .5 + .65 * h(k + 20.);
+            float a = (k + h(k) * .8) * .7854 + (sin(d * (7. + 5. * h(k + 40.)) + k) * .16 + sin(d * 23. + k * 3.) * .05);
+            float off = abs(p.x * cos(a) - p.y * sin(a)), ahead = step(0., p.x * sin(a) + p.y * cos(a));
+            line = max(line, ahead * smoothstep(.02 * (1.25 - d / reach), .004, off) * smoothstep(reach, reach * .55, d));
+          }
+          float edge = smoothstep(.985, .95, max(abs(vP.x), abs(vP.y)));
+          float dust = smoothstep(.75, .0, d) * .34;
+          float a = max(line * .92, dust) * edge;
+          gl_FragColor = vec4(mix(uDust, uTone, line), a);
+          #include <colorspace_fragment>
+        }`,
+      transparent: true, depthWrite: false,
+    });
+    this.crack.set(square, material);
+    return material;
   }
 
   mark(square: Square, kind: MarkKind): void {

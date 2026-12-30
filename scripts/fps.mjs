@@ -23,4 +23,11 @@ await page.waitForTimeout(2000);
 console.log('board', await measure(3000));
 await page.evaluate(() => { void window.__game.controller.play({ from: 'c4', to: 'f7' }); });
 console.log('battle', await measure(5000));
+// Late in a game: a dozen broken statues lie beside the board.
+const PGN = '1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 d5 5. exd5 Nxd5 6. Nxf7 Kxf7 7. Qf3+ Ke6 8. Nc3 Nce7 9. d4 c6 10. Bg5 h6 11. Bxe7 Bxe7 12. O-O-O Rf8 13. Qe4 Rxf2 14. dxe5 Bg5+ 15. Kb1 Rd2 16. h4 Rxd1+ 17. Rxd1 Bxh4';
+await page.evaluate((pgn) => { const c = window.__game.controller; c.begin(c.game.constructor.fromPgn(pgn), { kind: 'two' }); }, PGN);
+await page.waitForTimeout(2000);
+console.log('ruins', await measure(3000), await page.evaluate(() => { const { render } = window.__game.stage.renderer.info; return { calls: render.calls, triangles: render.triangles }; }));
+await page.evaluate(() => { const c = window.__game.controller; c.start({ kind: 'two' }); });
+console.log('awakening', await measure(3200));
 await browser.close();

@@ -2,7 +2,7 @@ import type { Color } from './events';
 
 export type Level = 'apprentice' | 'knight' | 'master';
 export type Mode = { kind: 'two' } | { kind: 'ai'; level: Level; human: Color };
-export type ViewName = 'classic' | 'battle' | 'top';
+export type ViewName = 'classic' | 'battle' | 'king' | 'top';
 
 export interface Settings {
   lang: 'uz' | 'en';
@@ -11,6 +11,8 @@ export interface Settings {
   turnCamera: boolean;
   symbols: boolean;
   view: ViewName;
+  /** The player has read how speech recognition handles the voice. */
+  voiceNoted: boolean;
 }
 
 export interface SavedGame {
@@ -29,6 +31,7 @@ export const DEFAULT_SETTINGS: Settings = {
   turnCamera: true,
   symbols: false,
   view: 'classic',
+  voiceNoted: false,
 };
 
 const emptyRecords = (): Records => ({

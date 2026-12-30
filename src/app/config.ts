@@ -2,6 +2,9 @@ import type { Color, Square } from '../core/events';
 
 export const APP = { name: { uz: 'Tosh Shoh', en: 'Stone King' } } as const;
 
+/** Where the source of the bundled chess engine can be found, as its licence asks. */
+export const ENGINE_SOURCE = 'https://github.com/nmrugg/stockfish.js';
+
 /** World size of one board square. The board is centred on the origin with its top at y = 0. */
 export const SQUARE = 2;
 export const FLOOR_Y = -0.9;

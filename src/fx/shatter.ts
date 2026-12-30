@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import { Euler, Matrix4, Mesh, Object3D, Quaternion, Vector3, type Scene } from 'three';
+import { Euler, Matrix4, Mesh, Object3D, Quaternion, Vector3, type BufferGeometry, type Scene } from 'three';
 import { FLOOR_Y } from '../app/config';
 import type { Statue } from '../scene/statue';
 import type { StoneMaterial } from '../scene/materials';
@@ -66,7 +66,7 @@ export class Shatter {
       mesh.castShadow = mesh.receiveShadow = true;
       let hull = this.hulls.get(geometry);
       if (hull === undefined) {
-        hull = RAPIER.ColliderDesc.convexHull(new Float32Array(geometry.attributes.position.array));
+        hull = RAPIER.ColliderDesc.convexHull(corners(geometry));
         this.hulls.set(geometry, hull);
       }
       this.add(mesh, p, q, hull, blast);
@@ -158,4 +158,11 @@ export class Shatter {
     c.mesh.removeFromParent();
     this.world.removeRigidBody(c.body);
   }
+}
+
+/** Plain list of corner positions, however the file stored them. */
+function corners(geometry: BufferGeometry): Float32Array {
+  const p = geometry.attributes.position, out = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) out.set([p.getX(i), p.getY(i), p.getZ(i)], i * 3);
+  return out;
 }

@@ -16,7 +16,9 @@ const SCENES = {
   hop: ['rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 'g1', 'f3'],
   slide: ['rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 'e2', 'e4'],
 };
-const LENGTH = { mate: [16, 520], slide: [6, 220], hop: [6, 240], castle: [8, 280] };
+for (const name of ['pawn', 'knight', 'bishop', 'rook', 'queen', 'king']) SCENES[`${name}2`] = SCENES[name];
+SCENES.awaken = [null];
+const LENGTH = { awaken: [8, 440], mate: [20, 520], slide: [6, 220], hop: [6, 240], castle: [8, 280] };
 const [out, ...only] = process.argv.slice(2);
 const names = only.length ? only : Object.keys(SCENES);
 const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
@@ -35,9 +37,12 @@ async function openGame() {
 
 async function film(page, name) {
   const [fen, from, to, promotion] = SCENES[name], [count, gap] = LENGTH[name] ?? [12, 440];
-  await page.evaluate((f) => { const c = window.__game.controller; c.begin(c.game.constructor.fromFen(f), { kind: 'two' }); }, fen);
-  await page.clock.runFor(2000);
-  await page.evaluate((m) => { void window.__game.controller.play(m); }, { from, to, promotion });
+  // A name ending in 2 films the second attack of that piece.
+  await page.evaluate((n) => { const { scenes } = window.__game; scenes.fought = Object.fromEntries([...'kqbnrp'].map((p) => [p, n])); }, name.endsWith('2') ? 1 : 0);
+  if (fen) await page.evaluate((f) => { const c = window.__game.controller; c.begin(c.game.constructor.fromFen(f), { kind: 'two' }); }, fen);
+  else await page.evaluate(() => window.__game.controller.start({ kind: 'two' }));
+  if (fen) await page.clock.runFor(2000);
+  if (fen) await page.evaluate((m) => { void window.__game.controller.play(m); }, { from, to, promotion });
   const shots = [];
   for (let i = 0; i < count; i++) {
     await page.clock.runFor(gap);

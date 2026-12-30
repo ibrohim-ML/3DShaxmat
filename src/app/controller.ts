@@ -1,12 +1,16 @@
 import { Engine, type EngineMove } from '../ai/engine';
 import type { CameraRig } from '../camera/rig';
+import { bestGuess } from '../input/speech';
+import { Voice } from '../input/voice';
 import type { Color, MoveEvent, Square } from '../core/events';
 import { Game, other } from '../core/game';
 import { storage, type Mode, type Settings } from '../core/storage';
 import type { Choreographer } from '../fx/choreographer';
 import type { Effects } from '../fx/effects';
 import type { Board } from '../scene/board';
+import type { Crowd } from '../scene/crowd';
 import type { Pieces } from '../scene/pieces';
+import type { Ruins } from '../scene/ruins';
 import { Symbols } from '../scene/symbols';
 import type { HudState, Ui } from '../ui/ui';
 import { TINT } from './config';
@@ -19,6 +23,8 @@ export interface World {
   rig: CameraRig;
   fx: Effects;
   scenes: Choreographer;
+  crowd: Crowd;
+  ruins: Ruins;
 }
 
 /** Owns the game flow. Everything the player sees follows from `game`. */
@@ -29,7 +35,15 @@ export class Controller {
   ui!: Ui;
   private engine = new Engine();
   private symbols = new Symbols();
+  private voice = new Voice({
+    state: (on) => this.ui.setListening(on),
+    partial: (text) => this.ui.announce(`«${text}»`),
+    heard: (texts) => void this.order(texts),
+    error: (kind) => this.ui.announce(this.ui.t.voiceError[kind]),
+  });
   private selected: Square | null = null;
+  /** Square chosen with the arrow keys. */
+  private cursor: Square | null = null;
   private hud: HudState | null = null;
   private last: { from: Square; to: Square } | null = null;
   /** Grows with every new game, undo or exit. Late answers from the engine are dropped. */
@@ -46,6 +60,7 @@ export class Controller {
     this.world.board.clear();
     if (this.game.result()) this.game = new Game();
     this.world.pieces.sync(this.game.pieces());
+    this.showDamage();
     this.symbols.apply(this.world.pieces, false);
     this.world.rig.set('menu', 'w', 1.6);
     this.ui.records = storage.records();
@@ -64,14 +79,36 @@ export class Controller {
   }
 
   start(mode: Mode): void {
-    this.begin(new Game(), mode);
+    void this.open(mode);
   }
 
   again(): void {
-    this.begin(new Game(), this.mode.kind === 'ai' ? { ...this.mode, human: other(this.mode.human) } : this.mode);
+    void this.open(this.mode.kind === 'ai' ? { ...this.mode, human: other(this.mode.human) } : this.mode);
+  }
+
+  /** A new game opens with the statues waking up. */
+  private async open(mode: Mode): Promise<void> {
+    this.prepare(new Game(), mode);
+    if (!this.settings.fastBattles && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const session = this.session;
+      this.phase = 'animating';
+      this.updateHud();
+      this.ui.setSkip(true);
+      await this.world.scenes.awaken(this.bottom);
+      if (session !== this.session) return;
+      this.ui.setSkip(false);
+      this.rebuild();
+    } else this.world.rig.set(this.settings.view, this.bottom, 1.7);
+    this.nextTurn();
   }
 
   private begin(game: Game, mode: Mode): void {
+    this.prepare(game, mode);
+    this.world.rig.set(this.settings.view, this.bottom, 1.7);
+    this.nextTurn();
+  }
+
+  private prepare(game: Game, mode: Mode): void {
     this.leaveScene();
     this.game = game;
     this.mode = mode;
@@ -79,8 +116,6 @@ export class Controller {
     this.hud = null;
     if (mode.kind === 'ai') this.engine.start().catch(() => {});
     this.rebuild();
-    this.world.rig.set(this.settings.view, this.bottom, 1.7);
-    this.nextTurn();
   }
 
   // ---------- turns ----------
@@ -156,8 +191,10 @@ export class Controller {
     if (event.check) {
       this.ui.announce(this.ui.t.check, true);
       this.world.fx.audio.gong();
+      this.world.fx.audio.heartbeat();
+      this.world.fx.flare(0.9);
     }
-    if (this.mode.kind === 'two' && this.settings.turnCamera) this.world.rig.set(this.settings.view, this.bottom, 1.35);
+    if ((this.mode.kind === 'two' && this.settings.turnCamera) || this.settings.view === 'king') this.world.rig.set(this.settings.view, this.bottom, 1.35);
     if (reply) await this.engineTurn(reply);
     else this.nextTurn();
   }
@@ -173,7 +210,7 @@ export class Controller {
       if (king) {
         king.glow(TINT.capture, 0.45);
         this.ui.setSkip(true);
-        await this.world.scenes.surrender(king);
+        await this.world.scenes.surrender(king, this.mode.kind === 'ai' && king.color === this.mode.human);
         if (session !== this.session) return;
         this.ui.setSkip(false);
       }
@@ -193,6 +230,58 @@ export class Controller {
   }
 
   // ---------- player input ----------
+
+  /** Starts or stops listening for a spoken move. */
+  async listen(): Promise<void> {
+    if (!Voice.supported || (this.phase !== 'idle' && this.phase !== 'selected')) return;
+    if (!this.settings.voiceNoted) {
+      if (!(await this.ui.explainVoice())) return;
+      this.settings.voiceNoted = true;
+      storage.saveSettings(this.settings);
+    }
+    this.voice.toggle(this.settings.lang);
+  }
+
+  /** Carries out what was said. `texts` are the guesses of the speech service, best first. */
+  async order(texts: string[]): Promise<void> {
+    if (this.phase !== 'idle' && this.phase !== 'selected') return;
+    const { t } = this.ui, heard = bestGuess(texts, this.settings.lang, this.game);
+    if (heard.kind === 'move') {
+      const promotes = this.game.legalTargets(heard.from).some((m) => m.to === heard.to && m.promotion);
+      if (promotes && heard.promotion) return this.play({ from: heard.from, to: heard.to, promotion: heard.promotion });
+      return this.humanMove(heard.from, heard.to, promotes);
+    }
+    if (heard.kind === 'command') return heard.command === 'undo' ? this.undo() : this.hint();
+    if (heard.kind === 'ambiguous') {
+      this.select(null);
+      for (const s of heard.from) this.world.board.mark(s, 'hint');
+      this.ui.announce(t.whichOne(heard.from, heard.to));
+    } else this.ui.announce(heard.kind === 'illegal' ? t.cannotReach(heard.to) : t.unclear(texts[0] ?? ''));
+  }
+
+  /** Moves the keyboard cursor. Up is always away from the player. */
+  moveCursor(right: number, up: number): void {
+    if (this.phase === 'menu') return;
+    const flip = this.bottom === 'w' ? 1 : -1, from = this.cursor ?? this.selected ?? this.game.kingSquare(this.bottom);
+    const file = from.charCodeAt(0) - 97 + right * flip, rank = Number(from[1]) - 1 + up * flip;
+    if (file < 0 || file > 7 || rank < 0 || rank > 7) return;
+    this.cursor = (String.fromCharCode(97 + file) + (rank + 1)) as Square;
+    this.world.board.clear('cursor');
+    this.world.board.mark(this.cursor, 'cursor');
+    const p = this.game.pieceAt(this.cursor);
+    this.ui.say(this.ui.t.squareInfo(this.cursor, p?.color ?? null, p?.type ?? null));
+  }
+
+  pressCursor(): void {
+    if (this.world.scenes.playing) this.skip();
+    else if (this.cursor) this.tap([this.cursor]);
+  }
+
+  /** The pointer took over from the keyboard. */
+  hideCursor(): void {
+    this.cursor = null;
+    this.world.board.clear('cursor');
+  }
 
   tap(hits: Square[]): void {
     if (this.world.scenes.playing) return this.skip();
@@ -217,10 +306,11 @@ export class Controller {
   }
 
   private select(square: Square | null): void {
-    const { board, pieces, fx } = this.world;
+    const { board, pieces, fx, crowd } = this.world;
     board.clear('move', 'capture', 'select', 'hint');
     for (const s of pieces.standing) s.glow(null);
     this.selected = square;
+    crowd.watch((square && pieces.at(square)?.root.position) || null);
     if (this.phase === 'idle' || this.phase === 'selected') this.phase = square ? 'selected' : 'idle';
     const piece = square && this.game.pieceAt(square);
     if (!square || !piece) return this.ui?.select(null);
@@ -310,6 +400,7 @@ export class Controller {
 
   private leaveScene(): void {
     this.session++;
+    this.voice.stop();
     this.world.scenes.skip();
     this.world.fx.clear();
     this.ui.setSkip(false);
@@ -321,7 +412,9 @@ export class Controller {
     const { board, pieces } = this.world;
     this.selected = null;
     pieces.sync(this.game.pieces());
+    this.showDamage();
     board.clear();
+    if (this.cursor) board.mark(this.cursor, 'cursor');
     this.ui.select(null);
     if (this.last) {
       board.mark(this.last.from, 'last');
@@ -329,6 +422,13 @@ export class Controller {
     }
     if (this.game.inCheck) board.mark(this.game.kingSquare(this.game.turn), 'check');
     this.symbols.apply(pieces, this.settings.symbols);
+  }
+
+  /** Rubble beside the board and cracked tiles, both read from the game record. */
+  private showDamage(): void {
+    const captures = this.game.captures();
+    this.world.ruins.sync(captures);
+    this.world.board.setScars(captures.map((c) => c.square));
   }
 
   private save(): void {

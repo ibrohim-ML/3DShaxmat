@@ -100,6 +100,7 @@ for (const seed of [1, 2]) {
   test(`random game ${seed}: statues match the rules after every move`, async ({ page }) => {
     const errors = await open(page);
     await page.getByRole('button', { name: 'Ikki o‘yinchi' }).click();
+    await waitPhase(page, 'idle');
     const result = await page.evaluate(async (start) => {
       const { controller, pieces } = (window as any).__game;
       let s = start * 7919, plies = 0;

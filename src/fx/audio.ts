@@ -18,7 +18,12 @@ export class Audio {
     this.out.gain.value = this.enabled ? 0.8 : 0;
     const limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = -10;
-    this.out.connect(limiter).connect(ctx.destination);
+    // Loud moments that add up are rounded off softly instead of being cut flat.
+    const half = ctx.createGain(), soft = ctx.createWaveShaper(), curve = new Float32Array(2049);
+    half.gain.value = 0.5;
+    for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh((i / 1024 - 1) * 2);
+    soft.curve = curve;
+    this.out.connect(limiter).connect(half).connect(soft).connect(ctx.destination);
 
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
     const n = this.noise.getChannelData(0);
@@ -113,6 +118,58 @@ export class Audio {
     this.partials([523, 1187, 1733, 2790, 4120], [1, 0.7, 0.5, 0.35, 0.2], 0.9, 0.16 * power);
   }
 
+  /** Big war drum: a falling tone with a slap of skin on top. */
+  drum(power = 1): void {
+    this.play((ctx, t, bus) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.setValueAtTime(104, t);
+      o.frequency.exponentialRampToValueAtTime(47, t + 0.16);
+      this.envelope(g, t, 0.85 * power, 0.003, 0.05, 0.62);
+      o.connect(g).connect(bus);
+      o.start(t);
+      o.stop(t + 0.8);
+      const s = this.source(ctx, t, 0.12, 0.7), f = this.filter(ctx, 'bandpass', 310, 0.8), sg = ctx.createGain();
+      this.envelope(sg, t, 0.6 * power, 0.001, 0.01, 0.1);
+      s.connect(f).connect(sg).connect(bus);
+    });
+  }
+
+  /** Two heartbeats, when the king is in danger. */
+  heartbeat(): void {
+    this.play((ctx, t, bus) => {
+      for (const [at, power] of [[0, 1], [0.24, 0.7], [0.95, 0.9], [1.19, 0.6]]) {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.frequency.setValueAtTime(70, t + at);
+        o.frequency.exponentialRampToValueAtTime(38, t + at + 0.12);
+        this.envelope(g, t + at, 0.8 * power, 0.008, 0.03, 0.2);
+        o.connect(g).connect(bus);
+        o.start(t + at);
+        o.stop(t + at + 0.3);
+      }
+    });
+  }
+
+  /** Horns at the end: an open fifth that grows into a major chord, or a minor one when the player has lost. */
+  fanfare(sad: boolean): void {
+    this.play((ctx, t, bus) => {
+      [[98, 0], [147, 0.02], [196, 0.45], [sad ? 233 : 247, 0.9], [294, 0.9], [392, 1.35]].forEach(([hz, at]) => {
+        for (const detune of [-6, 5]) {
+          const o = ctx.createOscillator(), f = this.filter(ctx, 'lowpass', 300, 0.8), g = ctx.createGain();
+          o.type = 'sawtooth';
+          o.frequency.value = hz;
+          o.detune.value = detune;
+          f.frequency.setValueAtTime(260, t + at);
+          f.frequency.linearRampToValueAtTime(1300, t + at + 0.5);
+          f.frequency.linearRampToValueAtTime(500, t + 3);
+          this.envelope(g, t + at, 0.075, 0.12, 2.1 - at * 0.6, 1.4);
+          o.connect(f).connect(g).connect(bus);
+          o.start(t + at);
+          o.stop(t + at + 4);
+        }
+      });
+    });
+  }
+
   gong(): void {
     this.partials([82, 131, 203, 287, 415], [1, 0.7, 0.45, 0.3, 0.14], 3.4, 0.4);
   }
@@ -167,6 +224,19 @@ export class Audio {
       wind.connect(f).connect(g).connect(bus);
       wind.start(t);
       lfo.start(t);
+
+      // Crackling fires: sparse clicks of random strength, repeated every seven seconds.
+      const fire = ctx.createBuffer(1, ctx.sampleRate * 7, ctx.sampleRate), d2 = fire.getChannelData(0);
+      for (let n = 0; n < 75; n++) {
+        const from = Math.floor(Math.random() * (d2.length - 900)), loud = Math.random() ** 3, fade = 60 + Math.random() * 260;
+        for (let i = 0; i < 900; i++) d2[from + i] += (Math.random() * 2 - 1) * loud * Math.exp(-i / fade);
+      }
+      const crackle = ctx.createBufferSource(), cf = this.filter(ctx, 'bandpass', 2100, 0.6), cg = ctx.createGain();
+      crackle.buffer = fire;
+      crackle.loop = true;
+      cg.gain.value = 0.16;
+      crackle.connect(cf).connect(cg).connect(bus);
+      crackle.start(t);
     });
   }
 

@@ -14,6 +14,8 @@ export class Effects {
   readonly glow: Particles;
   readonly trail: Trail;
   readonly wave: Wave;
+  /** Makes every fire in the hall leap up. Connected to the hall at start. */
+  flare: (power: number) => void = () => {};
 
   static async create(stage: Stage, rig: CameraRig): Promise<Effects> {
     return new Effects(stage, rig, await Shatter.create(stage.scene));

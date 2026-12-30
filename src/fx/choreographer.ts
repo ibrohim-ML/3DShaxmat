@@ -1,10 +1,11 @@
 import { gsap } from 'gsap';
 import { MathUtils, Mesh, Vector3 } from 'three';
 import { homeYaw, squareToWorld, TINT } from '../app/config';
-import type { MoveEvent, Square } from '../core/events';
+import type { Color, MoveEvent, PieceSymbol, Square } from '../core/events';
 import type { Pieces } from '../scene/pieces';
 import type { Statue } from '../scene/statue';
-import { ATTACKS, pose, sideTint, type Duel } from './attacks';
+import type { Crowd } from '../scene/crowd';
+import { ATTACKS, BRACE, pose, sideTint, type Duel } from './attacks';
 import type { Effects } from './effects';
 
 export interface PlayOptions {
@@ -19,7 +20,10 @@ export class Choreographer {
   private pace = 1;
   private slow = { value: 1 };
 
-  constructor(private pieces: Pieces, private fx: Effects) {}
+  /** How many battles each kind of piece has fought, so it never repeats itself twice in a row. */
+  private fought: Partial<Record<PieceSymbol, number>> = {};
+
+  constructor(private pieces: Pieces, private fx: Effects, private crowd: Crowd) {}
 
   get playing(): boolean {
     return this.tl !== null;
@@ -31,6 +35,7 @@ export class Choreographer {
     if (!mover) return Promise.resolve();
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.pace = fast || reduced ? 2.1 : 1;
+    this.crowd.watch(mover.root.position);
     return this.run((tl) => {
       let t = 0;
       const victim = e.captured && this.pieces.at(e.captured.square);
@@ -41,13 +46,52 @@ export class Choreographer {
     });
   }
 
-  /** The beaten king lets go of his sword and bows. */
-  surrender(king: Statue): Promise<void> {
+  /** Opening scene: the armies wake up in a wave that starts at the player's own king. */
+  awaken(side: Color): Promise<void> {
+    this.pace = 1;
+    const { fx } = this, all = this.pieces.standing, heart = this.pieces.king(side)?.root.position ?? new Vector3();
+    this.crowd.release(all);
+    return this.run((tl) => {
+      fx.rig.arrive(side, 3.3);
+      tl.call(() => { fx.flare(1); fx.audio.drum(1); }, [], 0.05);
+      for (const s of all) {
+        const at = 0.45 + s.root.position.distanceTo(heart) / 13;
+        const u = s.material.userData.stone;
+        if (s.bones.head) s.bones.head.rotation.x = s.type === 'r' ? 0 : 0.5;
+        if (s.type !== 'r') s.bone('torso').rotation.x = 0.1;
+        this.shiver(tl, s, at, 5);
+        tl.call(() => s.glow(sideTint(s.color), 0), [], at);
+        tl.to(u.uGlowPower, { value: 0.8, duration: 0.16, yoyo: true, repeat: 1, ease: 'sine.inOut' }, at + 0.01);
+        pose(tl, s, s.type === 'r' ? { head: [0] } : { head: [0], torso: [0] }, at + 0.1, 0.55);
+        if (s.type === 'n') {
+          pose(tl, s, { horse: [-0.28], neck: [-0.2] }, at + 0.1, 0.4);
+          pose(tl, s, { horse: [0], neck: [0] }, at + 0.55, 0.3, 'power2.in');
+        }
+      }
+      this.drums(tl, 0.5, 2.0, 0.3, 0.5);
+      const slam = 2.35;
+      for (const color of ['w', 'b'] as Color[]) {
+        const king = this.pieces.king(color);
+        if (!king) continue;
+        pose(tl, king, { armR: [-0.75], armL: [-0.75], torso: [-0.08] }, slam - 0.55, 0.45);
+        pose(tl, king, { armR: [0], armL: [0], torso: [0] }, slam - 0.1, 0.12, 'power3.in');
+        tl.call(() => { fx.wave.fire(king.root.position, 11, 1.1, sideTint(color)); fx.kick(king.root.position, 20); }, [], slam);
+      }
+      tl.call(() => { fx.audio.impact(1, false); fx.audio.gong(); fx.audio.drum(1.2); fx.rig.jolt(0.5); fx.flare(1.4); }, [], slam);
+      tl.to({}, { duration: 0.1 }, 3.3);
+    });
+  }
+
+  /** The beaten king lets go of his sword and bows, then the winners raise their weapons. `sad` changes the music. */
+  surrender(king: Statue, sad: boolean): Promise<void> {
     this.pace = 1;
     return this.run((tl) => {
       const front = new Vector3(Math.sin(king.root.rotation.y), 0, Math.cos(king.root.rotation.y));
       const at = king.root.position.clone();
       const others = this.pieces.standing.filter((s) => s !== king);
+      const winners = others.filter((s) => s.color !== king.color);
+      this.crowd.release([king]);
+      this.crowd.watch(at);
       this.fx.shatter.setPosts(others);
       this.fade(tl, this.fx.rig.duel(at.clone().addScaledVector(front, 3), at, others, { gap: 1, tall: king.height, duration: 1.3 }), 0.3);
       this.shiver(tl, king, 0.7);
@@ -58,7 +102,20 @@ export class Choreographer {
       pose(tl, king, { armR: [0.25, 0, -0.35], armL: [0.25, 0, 0.35], foreR: [0.5], foreL: [0.5] }, 1.3, 0.6);
       tl.call(() => this.fx.audio.clang(1), [], 1.95);
       pose(tl, king, { torso: [0.42], head: [0.5] }, 1.9, 1.3);
-      tl.to({}, { duration: 0.6 }, 3.2);
+      this.drums(tl, 0.2, 1.2, 0.5, 0.45);
+      // The winners raise their weapons.
+      tl.call(() => { this.fx.rig.salute(winners, winners[0].color, 1.7); this.fx.audio.fanfare(sad); this.fx.flare(1.6); }, [], 3.4);
+      for (const s of winners) {
+        if (s.type === 'r') continue;
+        const at = 4.1 + s.root.position.distanceTo(king.root.position) * 0.05;
+        const weapon = s.bones.weapon, lift = s.type === 'b' ? 1.1 : 2.7;
+        pose(tl, s, s.type === 'k' ? { armR: [-2.9], armL: [-2.9] } : { armR: [-lift], torso: [-0.06], head: [-0.15] }, at, 0.5, 'back.out(1.4)');
+        if (weapon && s.type !== 'k') tl.to(weapon.rotation, { x: weapon.rotation.x + lift * 0.94, duration: 0.5, ease: 'power2.inOut' }, at);
+        if (s.type === 'n') pose(tl, s, { horse: [-0.34], neck: [-0.2] }, at, 0.5, 'back.out(1.4)');
+        tl.call(() => s.glow(TINT.gold, 0.22), [], at + 0.1);
+      }
+      this.drums(tl, 4.0, 5.8, 0.24, 0.9);
+      tl.to({}, { duration: 0.1 }, 6.6);
     });
   }
 
@@ -86,6 +143,7 @@ export class Choreographer {
     this.slow.value = 1;
     this.fx.stage.speed = 1;
     this.tl = null;
+    this.crowd.watch(null);
     const done = this.finish;
     this.finish = null;
     done?.();
@@ -117,14 +175,22 @@ export class Choreographer {
   }
 
   /** Stone waking up: a tremble and falling dust. */
-  private shiver(tl: gsap.core.Timeline, s: Statue, at: number): void {
+  private shiver(tl: gsap.core.Timeline, s: Statue, at: number, dust = 16): void {
     tl.to(s.body.rotation, { z: 0.018, duration: 0.045, repeat: 9, yoyo: true, ease: 'none' }, at);
     tl.to(s.body.rotation, { z: 0, duration: 0.05 }, at + 0.46);
     tl.call(() => {
       const p = s.root.position.clone();
-      this.fx.dust.emit({ at: p.clone().setY(s.height * 0.75), count: 16, spread: 0.4, scatter: 0.25, size: 0.3, life: 1.1, alpha: 0.28, gravity: 2.6, drag: 0.7 });
-      this.fx.kick(p, 8);
+      this.fx.dust.emit({ at: p.clone().setY(s.height * 0.75), count: dust, spread: 0.4, scatter: 0.25, size: 0.3, life: 1.1, alpha: 0.28, gravity: 2.6, drag: 0.7 });
+      this.fx.kick(p, dust >> 1);
     }, [], at);
+  }
+
+  /** War drums, getting louder until `to`. */
+  private drums(tl: gsap.core.Timeline, from: number, to: number, gap: number, power: number): void {
+    for (let at = from, i = 0; at < to; at += gap, i++) {
+      const swell = 0.45 + 0.55 * ((at - from) / (to - from));
+      tl.call(() => this.fx.audio.drum(power * swell * (i % 2 ? 0.65 : 1)), [], at);
+    }
   }
 
   private slide(tl: gsap.core.Timeline, s: Statue, to: Square, at: number): number {
@@ -171,15 +237,20 @@ export class Choreographer {
 
   private duel(tl: gsap.core.Timeline, a: Statue, v: Statue, to: Square, film: boolean): number {
     const { fx } = this;
-    const plan = ATTACKS[a.type], from = a.root.position.clone(), target = v.root.position.clone();
+    const round = this.fought[a.type] ?? Math.floor(Math.random() * 2), plans = ATTACKS[a.type];
+    this.fought[a.type] = round + 1;
+    const plan = plans[round % plans.length], from = a.root.position.clone(), target = v.root.position.clone();
     const along = target.clone().sub(from).setY(0), distance = along.length();
     along.normalize();
+    this.crowd.release([a, v]);
+    this.crowd.watch(target);
     a.root.userData.yaw = a.root.rotation.y;
     v.root.userData.yaw = v.root.rotation.y;
     const others = this.pieces.standing.filter((s) => s !== a && s !== v);
     fx.shatter.setPosts(others);
     const gap = plan.reach === Infinity ? 1.6 : Math.min(plan.reach, distance);
     const faded = film ? fx.rig.duel(from, target, others, { gap, tall: Math.max(a.height, v.height) }) : [];
+    const inView = others.filter((s) => !faded.includes(s));
     this.fade(tl, faded, 0.2);
 
     const heading = Math.atan2(along.x, along.z);
@@ -194,22 +265,34 @@ export class Choreographer {
       tl.to(p, { x: from.x + along.x * walk, z: from.z + along.z * walk, duration, ease: 'power2.inOut', onUpdate: () => fx.scrape(p) }, t);
       t += duration;
     }
-    const tint = sideTint(a.color);
+    this.drums(tl, 0.1, t, 0.36, 0.7);
+    pose(tl, v, BRACE[v.type], t - 0.05, 0.4);
+    if (film) {
+      tl.call(() => fx.rig.closeUp(a, along, inView), [], t + 0.02);
+      tl.call(() => fx.rig.cutBack(), [], t + 0.52);
+    }
+    const start = t, tint = sideTint(a.color), across = new Vector3(along.z, 0, -along.x);
     const duel: Duel = {
       tl, attacker: a, victim: v, along, fx, tint,
-      kill: (at, blast) => {
-        if (film) tl.call(() => fx.rig.pushIn(0.1, 0.5), [], at - 0.2);
+      kill: (at, { side = 0, ...blast }) => {
+        const direction = along.clone().multiplyScalar(side ? 0.45 : 1).addScaledVector(across, side).normalize();
+        // The fragments are cut from the resting pose, so the victim lowers its guard just before the blow.
+        pose(tl, v, Object.fromEntries(Object.keys(BRACE[v.type]).map((bone) => [bone, [0]])), at - 0.13, 0.12, 'power2.in');
+        this.drums(tl, Math.max(start + 0.15, at - 0.75), at - 0.1, 0.13, 0.5);
+        if (film) tl.call(() => fx.rig.pushIn(0.1, 0.5, round % 2 ? 0.3 : -0.3, inView), [], at - 0.2);
         tl.call(() => {
           this.bulletTime();
-          fx.shatter.burst(v, { direction: along, ...blast });
+          fx.shatter.burst(v, { direction, ...blast });
+          fx.audio.drum(0.6);
+          fx.flare(0.8);
           fx.audio.impact(1.15);
           fx.rig.jolt(film ? 0.8 : 0.4);
           const mid = v.root.position.clone().setY(blast.height);
-          fx.dust.emit({ at: mid, count: 34, spread: 0.45, push: along.clone().multiplyScalar(blast.power * 0.4), scatter: 2.4, size: 0.8, grow: 2.2, life: 1.8, alpha: 0.13, color: v.color === 'w' ? 0x9c907c : 0x4b4843 });
+          fx.dust.emit({ at: mid, count: 34, spread: 0.45, push: direction.clone().multiplyScalar(blast.power * 0.4), scatter: 2.4, size: 0.8, grow: 2.2, life: 1.8, alpha: 0.13, color: v.color === 'w' ? 0x9c907c : 0x4b4843 });
           fx.kick(v.root.position, 16);
           gsap.to(v.material.userData.stone.uGlowPower, { value: 0, duration: 0.9 });
           gsap.to(v.material.userData.stone.uCrack, { value: 0, duration: 1.1 });
-          fx.glow.emit({ at: mid.addScaledVector(along, -0.35), count: 26, spread: 0.1, push: along.clone().multiplyScalar(2), scatter: 4.2, size: 0.16, grow: -0.5, life: 0.6, color: tint, alpha: 1, gravity: 9, drag: 0.5 });
+          fx.glow.emit({ at: mid.addScaledVector(along, -0.35), count: 26, spread: 0.1, push: direction.clone().multiplyScalar(2), scatter: 4.2, size: 0.16, grow: -0.5, life: 0.6, color: tint, alpha: 1, gravity: 9, drag: 0.5 });
         }, [], at);
       },
     };
@@ -223,6 +306,7 @@ export class Choreographer {
     const weapon = a.bones.weapon;
     if (weapon) tl.to(weapon.rotation, { x: weapon.rotation.x, y: weapon.rotation.y, z: weapon.rotation.z, duration: 0.5 }, t - 0.3);
     tl.to(a.body.position, { x: 0, y: 0, z: 0, duration: 0.4 }, t - 0.3);
+    pose(tl, a, { horse: [0], neck: [0] }, t - 0.3, 0.4);
     tl.call(() => { if (Math.hypot(goal.x - p.x, goal.z - p.z) > 0.1) fx.audio.grind(0.45, 0.9); }, [], t);
     tl.to(p, { ...goal, y: 0, duration: 0.55, ease: 'power2.inOut', onUpdate: () => fx.scrape(p) }, t);
     this.turn(tl, a, homeYaw(a.color), t + 0.1, 0.5);
@@ -231,6 +315,7 @@ export class Choreographer {
   }
 
   private promote(tl: gsap.core.Timeline, pawn: Statue, e: MoveEvent, at: number): number {
+    this.crowd.release([pawn]);
     const { fx } = this, next = this.pieces.spare(e.promotion!, e.color), goal = squareToWorld(e.to);
     const ground = new Vector3(goal.x, 0.1, goal.z);
     if (this.pace === 1) tl.call(() => {
