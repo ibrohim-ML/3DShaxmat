@@ -1,6 +1,8 @@
 # Tosh Shoh · Stone King
 
-![Tosh Shoh](public/og.jpg)
+[![Tosh Shoh](public/og.jpg)](https://ibrohim-ml.github.io/3DShaxmat/)
+
+**[▶ O‘ynash · Play](https://ibrohim-ml.github.io/3DShaxmat/)**
 
 Tirik tosh haykallar jang qiladigan 3D shaxmat. Brauzerda ochiladi, hech narsa o‘rnatish shart emas.
 
