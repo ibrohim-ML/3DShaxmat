@@ -1,8 +1,14 @@
-# Tosh Shoh · Stone King
+<h1 align="center">Tosh Shoh · Stone King</h1>
 
-[![Tosh Shoh](public/og.jpg)](https://ibrohim-ml.github.io/3DShaxmat/)
+<p align="center">
+<a href="https://ibrohim-ml.github.io/3DShaxmat/"><img src="docs/card.svg" width="100%" alt="3D shaxmat: tirik tosh haykallar jangi. Bosing va brauzerda o‘ynang. Click to play in your browser." /></a>
+</p>
 
-**[▶ O‘ynash · Play](https://ibrohim-ml.github.io/3DShaxmat/)**
+<p align="center">
+<a href="https://ibrohim-ml.github.io/3DShaxmat/"><img src="https://img.shields.io/badge/%E2%96%B6%20%20O%E2%80%98ynash%20%C2%B7%20Play%20now-2EA043?style=for-the-badge" alt="O‘ynash · Play now" /></a>
+<br>
+<sub>Bir bosishda ochiladi: kompyuterda ham, telefonda ham. &nbsp;·&nbsp; One click, on a computer or a phone.</sub>
+</p>
 
 Tirik tosh haykallar jang qiladigan 3D shaxmat. Brauzerda ochiladi, hech narsa o‘rnatish shart emas.
 
