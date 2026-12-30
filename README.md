@@ -1,4 +1,4 @@
-<h1 align="center">Tosh Shoh · Stone King</h1>
+<h1 align="center">3D Shaxmat · 3D Chess</h1>
 
 <p align="center">
 <a href="https://ibrohim-ml.github.io/3DShaxmat/"><img src="docs/card.svg" width="100%" alt="3D shaxmat: tirik tosh haykallar jangi. Bosing va brauzerda o‘ynang. Click to play in your browser." /></a>
@@ -14,9 +14,20 @@ Tirik tosh haykallar jang qiladigan 3D shaxmat. Brauzerda ochiladi, hech narsa o
 
 *A 3D chess game where living stone statues fight for every square. It runs in the browser, with nothing to install. [English below](#english).*
 
-| | |
-|---|---|
-| ![Rux raqib ustiga ag‘darilmoqda](docs/battle.jpg) | ![Shoh yonidagi kamera](docs/king.jpg) |
+<table>
+<tr>
+<td width="50%" align="center"><img src="docs/queen.jpg" alt="Oq farzin qora otni havoga ko‘targan"><br><b>Farzin raqibini havoga ko‘taradi</b><br><sub>The queen lifts her enemy into the air</sub></td>
+<td width="50%" align="center"><img src="docs/rook.jpg" alt="Oq rux qora ot ustiga ag‘darilmoqda"><br><b>Rux raqib ustiga ag‘dariladi</b><br><sub>The rook topples onto its enemy</sub></td>
+</tr>
+<tr>
+<td width="50%" align="center"><img src="docs/moves.jpg" alt="Tanlangan ot va u yura oladigan kataklar"><br><b>Ko‘k katakka yurasiz, qizil raqibni olasiz</b><br><sub>Move to a blue square, capture a red enemy</sub></td>
+<td width="50%" align="center"><img src="docs/king.jpg" alt="O‘yin oq shohning yelkasi ortidan ko‘rinmoqda"><br><b>Jangni shohning yonidan kuzating</b><br><sub>Watch the battle from behind your king</sub></td>
+</tr>
+<tr>
+<td width="50%" align="center"><img src="docs/victory.jpg" alt="Oq haykallar qurollarini ko‘tarib turibdi"><br><b>Motdan keyin g‘oliblar qurolini ko‘taradi</b><br><sub>After checkmate the winners raise their weapons</sub></td>
+<td width="50%" align="center"><img src="docs/phone.jpg" alt="O‘yinning uchta telefon ekrani"><br><b>Telefonda ham, ovoz bilan ham</b><br><sub>On your phone, and by voice</sub></td>
+</tr>
+</table>
 
 ## Nimalar bor
 

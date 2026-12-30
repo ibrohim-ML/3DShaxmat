@@ -22,6 +22,7 @@ export interface SavedGame {
 
 export type Records = Record<Level, { won: number; lost: number; drawn: number }>;
 
+// The game's first name. Changing it would lose the games and settings players already have.
 const KEY = 'tosh-shoh';
 
 export const DEFAULT_SETTINGS: Settings = {

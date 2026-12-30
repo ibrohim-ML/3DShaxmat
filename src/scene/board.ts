@@ -172,9 +172,11 @@ export class Board {
         varying vec2 vP; uniform vec3 uColor; uniform float uShape, uTime;
         float ring(float d, float r, float w) { return smoothstep(w, 0., abs(d - r)); }
         void main() {
-          float d = length(vP), a = 0., pulse = .5 + .5 * sin(uTime * 3.2), ang = atan(vP.y, vP.x);
+          float d = length(vP), a = 0., cover = -1., pulse = .5 + .5 * sin(uTime * 3.2), ang = atan(vP.y, vP.x);
           if (uShape < .5) {
-            a = smoothstep(.36, .0, d) * .75 + ring(d, .43 + pulse * .025, .05) + ring(d, .3, .02) * .5;
+            // A dark disc first, so the blue stays blue on white marble.
+            cover = smoothstep(.56, .5, d) * .86;
+            a = smoothstep(.46, .0, d) * .7 + ring(d, .49 + pulse * .025, .075) * 1.15;
           } else if (uShape < 1.5) {
             float notch = smoothstep(.1, .2, abs(sin(ang * 4. + uTime * .5)));
             a = ring(d, .9, .035) * notch + ring(d, .8, .1) * .4 + smoothstep(1., .5, d) * .1 * pulse;
@@ -184,7 +186,7 @@ export class Board {
           } else {
             a = smoothstep(1., .2, d) * (.35 + .5 * pulse) + ring(d, .92, .04);
           }
-          gl_FragColor = vec4(uColor * a, min(1., a * .85));
+          gl_FragColor = vec4(uColor * a, cover < 0. ? min(1., a * .85) : cover);
         }`,
       transparent: true, depthWrite: false, side: DoubleSide,
       // Light that also covers a little, so it reads on pale marble as well as on black.

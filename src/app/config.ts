@@ -1,6 +1,6 @@
 import type { Color, Square } from '../core/events';
 
-export const APP = { name: { uz: 'Tosh Shoh', en: 'Stone King' } } as const;
+export const APP = { name: { uz: '3D Shaxmat', en: '3D Chess' } } as const;
 
 /** Where the source of the bundled chess engine can be found, as its licence asks. */
 export const ENGINE_SOURCE = 'https://github.com/nmrugg/stockfish.js';
